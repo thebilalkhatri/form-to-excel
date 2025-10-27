@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FOAM Zip → Excel Converter (28 Fixed Properties)</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f3f3;
+      padding: 40px;
+      text-align: center;
+    }
+    h1 {
+      color: #333;
+    }
+    input[type="file"] {
+      margin: 20px 0;
+    }
+    button {
+      background-color: #007bff;
+      color: white;
+      border: none;
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #0056b3;
+    }
+  </style>
+</head>
+<body>
+  <h1>FOAM Zip → Excel Converter (28 Valid Keys)</h1>
+  <input type="file" id="zipInput" accept=".zip" />
+  <br />
+  <button onclick="convertZipToExcel()">Convert & Download Excel</button>
+
+  <script>
+    async function convertZipToExcel() {
+      const input = document.getElementById('zipInput');
+      const file = input.files[0];
+      if (!file) {
+        alert("Please select a .zip file first!");
+        return;
+      }
+
+      const validKeys = [
+        "UC ID",
+        "Screen#",
+        "MegaSet Number",
+        "Component Number",
+        "Component Label",
+        "Component Name",
+        "Component Type",
+        "Component Behavior ",
+        "Enable /disabled",
+        "enablement point",
+        "Visible / Invisible",
+        "Visible Enablement",
+        "DLV",
+        "FLV",
+        "Min. Length",
+        "Max. Length",
+        "Data Type",
+        "Masking",
+        "Mandatory",
+        "Default value",
+        "Tab Indexes",
+        "Event ",
+        "Output Src",
+        "Screen Transition",
+        "FSM Transition Number",
+        "Transition",
+        "Request DTO",
+        "Response DTO"
+      ];
+
+      const zip = new JSZip();
+      const content = await zip.loadAsync(file);
+      let allData = [];
+
+      for (const [path, zipEntry] of Object.entries(content.files)) {
+        if (!zipEntry.dir && (path.endsWith(".form") || path.endsWith(".json"))) {
+          try {
+            const text = await zipEntry.async("text");
+            const cleanText = text.trim().replace(/^\(/, "").replace(/\)$/, "");
+            const json = JSON.parse(cleanText);
+
+            function extractProperties(obj) {
+              if (!obj || typeof obj !== "object") return;
+              if (obj.properties && typeof obj.properties === "object") {
+                const filtered = {};
+                validKeys.forEach(key => {
+                  filtered[key] = obj.properties.hasOwnProperty(key)
+                    ? obj.properties[key]
+                    : "";
+                });
+                if (Object.keys(filtered).length === 28) {
+                  allData.push({ FilePath: path, ...filtered });
+                }
+              }
+              if (Array.isArray(obj)) {
+                obj.forEach(extractProperties);
+              } else {
+                Object.values(obj).forEach(extractProperties);
+              }
+            }
+
+            extractProperties(json);
+          } catch (err) {
+            console.error(`Error in ${path}:`, err);
+          }
+        }
+      }
+
+      if (!allData.length) {
+        alert("⚠️ No valid properties found in any .form file inside the ZIP!");
+        return;
+      }
+
+      // ✅ Prevent Excel crash for large text fields
+      const MAX_LEN = 32000;
+      allData = allData.map(row => {
+        const newRow = {};
+        for (let key in row) {
+          let value = row[key];
+          if (typeof value === "string" && value.length > MAX_LEN) {
+            value = value.slice(0, MAX_LEN) + "...(truncated)";
+          }
+          newRow[key] = value;
+        }
+        return newRow;
+      });
+
+      const ws = XLSX.utils.json_to_sheet(allData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "FOAM Data");
+      XLSX.writeFile(wb, "foam_data.xlsx");
+
+      alert("✅ Excel file generated successfully!");
+    }
+  </script>
+</body>
+</html>
